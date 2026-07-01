@@ -48,5 +48,7 @@ Se despliega igual que las otras apps del server, desde `DockerApps/`:
 ./deploy.sh ship facturas     # build + push a GHCR + pull/restart en el server
 ```
 
-Público en **https://facturas.hcgb.com.ar** vía Cloudflare Tunnel
-(`facturas-tunnel`), sin puertos publicados en la LAN.
+Público en **https://facturas.hcgb.com.ar**, reutilizando el túnel de hcgb
+(`hcgb-tunnel`): en el dashboard del túnel `hcgb` se agrega el Public Hostname
+`facturas.hcgb.com.ar → http://facturas:8000`. Sin puertos publicados en la LAN
+ni contenedor de túnel propio.

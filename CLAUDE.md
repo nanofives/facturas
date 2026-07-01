@@ -44,9 +44,10 @@ Igual que las otras apps del server, desde `../DockerApps`:
 ```
 
 - Imagen: `ghcr.io/nanofives/facturas:latest`.
-- En `DockerApps/docker-compose.yml` viven los servicios `facturas` (sin puertos
-  publicados) y `facturas-tunnel` (cloudflared). Secrets en `DockerApps/.env`:
-  `FACTURAS_AUTH_PIN`, `FACTURAS_SESSION_SECRET`, `FACTURAS_TUNNEL_TOKEN`.
+- En `DockerApps/docker-compose.yml` vive el servicio `facturas` (sin puertos
+  publicados). NO tiene túnel propio: reutiliza `hcgb-tunnel` agregando el Public
+  Hostname `facturas.hcgb.com.ar → http://facturas:8000` en el túnel `hcgb`.
+  Secrets en `DockerApps/.env`: `FACTURAS_AUTH_PIN`, `FACTURAS_SESSION_SECRET`.
 - GitHub Actions (`.github/workflows/deploy.yml`) buildea+pushea la imagen en
   cada push a `main`, pero NO reinicia el server (no es alcanzable desde la nube).
 
