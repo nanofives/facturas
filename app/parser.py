@@ -57,8 +57,9 @@ def extract_text(data: bytes) -> str:
 # --- Expresiones regulares (tolerantes a saltos de línea y espacios) ---------
 
 _CUIT_ANY = re.compile(r"(?<!\d)(\d{2}[-\s]?\d{8}[-\s]?\d)(?!\d)")
-_CUIT_LABEL = re.compile(
-    r"C\.?\s*U\.?\s*I\.?\s*T\.?(?:\s*/\s*CUIL)?[^\d]{0,8}(\d{2}[-\s]?\d{8}[-\s]?\d)",
+# Etiqueta del receptor en las facturas AFIP: "CUIT/CUIL" (el emisor es "CUIT").
+_CUIT_RECEPTOR = re.compile(
+    r"C\.?\s*U\.?\s*I\.?\s*T\.?\s*/\s*C\.?\s*U\.?\s*I\.?\s*L\.?[^\d]{0,8}(\d{2}[-\s]?\d{8}[-\s]?\d)",
     re.I,
 )
 _PV_LABEL = re.compile(r"Punto\s+de\s+Venta[^\d]{0,10}(\d{1,5})", re.I)
@@ -96,6 +97,7 @@ class FacturaData:
     cae_vto: str | None = None
     importe_total: str | None = None
     cuit_emisor: str | None = None
+    cuit_receptor: str | None = None
     cuits_detectados: list[str] = field(default_factory=list)
     tipo: str | None = None
     warnings: list[str] = field(default_factory=list)
@@ -124,18 +126,32 @@ def parse_factura(text: str) -> FacturaData:
         )
         return r
 
-    # CUITs: todos los detectados + heurística para el emisor.
+    # CUITs: todos los detectados (en orden de aparición, deduplicados).
     todos: list[str] = []
     for m in _CUIT_ANY.finditer(text):
         c = _norm_cuit(m.group(1))
         if len(re.sub(r"\D", "", c)) == 11 and c not in todos:
             todos.append(c)
     r.cuits_detectados = todos
-    etiquetados = [_norm_cuit(m.group(1)) for m in _CUIT_LABEL.finditer(text)]
-    if etiquetados:
-        r.cuit_emisor = etiquetados[0]
-    elif todos:
-        r.cuit_emisor = todos[0]
+
+    # Diferenciar emisor vs receptor:
+    #  - Emisor: el primero por posición (su bloque va arriba en la factura).
+    #  - Receptor: la etiqueta específica "CUIT/CUIL" si existe y difiere del
+    #    emisor; si no, el siguiente CUIT distinto por orden de aparición.
+    recep_m = _CUIT_RECEPTOR.search(text)
+    recep_cuit = _norm_cuit(recep_m.group(1)) if recep_m else None
+
+    emisor = todos[0] if todos else None
+    # Si la etiqueta de receptor coincide con el "primero", el orden estaba
+    # invertido: el emisor es el otro CUIT.
+    if recep_cuit and emisor == recep_cuit and len(todos) > 1:
+        emisor = next((c for c in todos if c != recep_cuit), emisor)
+    r.cuit_emisor = emisor
+
+    if recep_cuit and recep_cuit != emisor:
+        r.cuit_receptor = recep_cuit
+    else:
+        r.cuit_receptor = next((c for c in todos if c != emisor), None)
 
     # Punto de venta + número de comprobante.
     pv = _PV_LABEL.search(text)

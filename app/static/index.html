@@ -112,12 +112,13 @@
       <div class="fields">
         <div class="field"><div class="k">Punto de venta</div><div class="v" id="f_pv"></div></div>
         <div class="field"><div class="k">Nº de comprobante</div><div class="v" id="f_comp"></div></div>
+        <div class="field"><div class="k">CUIT emisor</div><div class="v" id="f_cuit"></div></div>
+        <div class="field"><div class="k">CUIT receptor</div><div class="v" id="f_cuit_recep"></div></div>
         <div class="field"><div class="k">CAE</div><div class="v" id="f_cae"></div></div>
         <div class="field"><div class="k">Vto. CAE</div><div class="v" id="f_vto"></div></div>
-        <div class="field"><div class="k">Importe total</div><div class="v" id="f_imp"></div></div>
-        <div class="field"><div class="k">CUIT (emisor)</div><div class="v" id="f_cuit"></div></div>
+        <div class="field wide"><div class="k">Importe total</div><div class="v" id="f_imp"></div></div>
         <div class="field wide" id="tipoWrap"><div class="k">Tipo de comprobante</div><div class="v" id="f_tipo"></div></div>
-        <div class="field wide" id="cuitsWrap"><div class="k">CUIT/CUIL detectados</div><div class="chips" id="f_cuits"></div></div>
+        <div class="field wide" id="cuitsWrap"><div class="k">Todos los CUIT/CUIL detectados</div><div class="chips" id="f_cuits"></div></div>
       </div>
       <div id="warns"></div>
       <details>
@@ -228,6 +229,7 @@
       val('f_vto', d.cae_vto);
       val('f_imp', d.importe_total ? '$ ' + d.importe_total : null);
       val('f_cuit', d.cuit_emisor);
+      val('f_cuit_recep', d.cuit_receptor);
 
       if (d.tipo) { $('tipoWrap').classList.remove('hidden'); $('f_tipo').textContent = d.tipo; }
       else $('tipoWrap').classList.add('hidden');
