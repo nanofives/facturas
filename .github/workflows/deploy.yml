@@ -1,0 +1,50 @@
+name: Build & publish facturas image
+
+# Builds the production image and pushes it to GHCR on every push to main
+# (and on manual dispatch). Mirrors the `build` step of DockerApps/deploy.sh
+# (linux/amd64, same tag + build cache), so the server just needs to pull.
+#
+# NOTE: the server (mariano-server, behind a Cloudflare Tunnel on the LAN) is not
+# reachable from GitHub's cloud runners, so this workflow does NOT restart it.
+# After a run, apply the new image on the server with:
+#     ./deploy.sh deploy facturas    # (from DockerApps: docker compose pull && up -d)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: facturas-image
+  cancel-in-progress: true
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/nanofives/facturas:latest
+          cache-from: type=registry,ref=ghcr.io/nanofives/facturas:buildcache-amd64
+          cache-to: type=registry,ref=ghcr.io/nanofives/facturas:buildcache-amd64,mode=max

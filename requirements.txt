@@ -1,0 +1,6 @@
+fastapi>=0.115,<0.116
+uvicorn[standard]>=0.30,<1
+python-multipart>=0.0.12
+pikepdf>=9,<10
+pymupdf>=1.24,<2
+itsdangerous>=2.1

@@ -1,0 +1,15 @@
+# Entorno
+.env
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# PDFs de prueba (facturas reales = datos sensibles, no se versionan)
+*.pdf
+samples/
+
+.DS_Store

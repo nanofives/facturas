@@ -1,0 +1,203 @@
+"""Desbloqueo y extracción de datos de facturas AFIP/ARCA en PDF.
+
+Flujo:
+  1. `unlock_pdf`  — quita restricciones (owner-password / permisos) usando qpdf
+     vía pikepdf. Devuelve una copia sin cifrar del PDF.
+  2. `extract_text` — extrae el texto con PyMuPDF (funciona sobre el PDF ya
+     desbloqueado).
+  3. `parse_factura` — identifica los campos de una factura argentina con
+     expresiones regulares tolerantes: punto de venta, número de comprobante,
+     CAE, importe total y CUIT.
+
+Las facturas AFIP/ARCA se generan digitalmente (tienen capa de texto), así que
+no usamos OCR. Si un PDF llega escaneado (sin texto), lo detectamos y avisamos.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import dataclass, field
+
+import fitz  # PyMuPDF
+import pikepdf
+
+
+class PdfLockedError(Exception):
+    """El PDF necesita una contraseña de *usuario* para poder abrirse."""
+
+
+def unlock_pdf(data: bytes, password: str = "") -> bytes:
+    """Devuelve una copia del PDF sin cifrado ni restricciones.
+
+    Las facturas suelen venir con "owner password" (bloquean copiar/imprimir
+    pero se abren sin clave): pikepdf/qpdf las abre y al guardarlas sin
+    parámetro de cifrado quedan desbloqueadas. Si el PDF tiene contraseña de
+    *usuario* (hace falta para abrirlo), probamos con `password`; si no
+    alcanza, levantamos PdfLockedError para pedirla en la UI.
+    """
+    try:
+        with pikepdf.open(io.BytesIO(data), password=password) as pdf:
+            out = io.BytesIO()
+            pdf.save(out)  # sin `encryption=` → se guarda desbloqueado
+            return out.getvalue()
+    except pikepdf.PasswordError as exc:  # noqa: F841
+        raise PdfLockedError() from exc
+
+
+def extract_text(data: bytes) -> str:
+    """Extrae todo el texto del PDF (que ya debe estar desbloqueado)."""
+    parts: list[str] = []
+    with fitz.open(stream=data, filetype="pdf") as doc:
+        for page in doc:
+            parts.append(page.get_text("text"))
+    return "\n".join(parts)
+
+
+# --- Expresiones regulares (tolerantes a saltos de línea y espacios) ---------
+
+_CUIT_ANY = re.compile(r"(?<!\d)(\d{2}[-\s]?\d{8}[-\s]?\d)(?!\d)")
+_CUIT_LABEL = re.compile(
+    r"C\.?\s*U\.?\s*I\.?\s*T\.?(?:\s*/\s*CUIL)?[^\d]{0,8}(\d{2}[-\s]?\d{8}[-\s]?\d)",
+    re.I,
+)
+_PV_LABEL = re.compile(r"Punto\s+de\s+Venta[^\d]{0,10}(\d{1,5})", re.I)
+_COMP_LABEL = re.compile(
+    r"Comp(?:\.|robante)?\s*(?:Nro\.?|N[°ºo]|N[uú]mero)?[^\d]{0,10}(\d{1,8})", re.I
+)
+# "0003-00000123" (punto de venta - número), variante del encabezado.
+_PV_COMP_COMBO = re.compile(r"(?<!\d)(\d{4,5})\s*[-–]\s*(\d{8})(?!\d)")
+_CAE = re.compile(r"CAEA?\b[^\d]{0,20}(?<!\d)(\d{14})(?!\d)", re.I | re.S)
+_CAE_VTO = re.compile(
+    r"(?:Vto\.?|Vencimiento)[^\d]{0,25}(\d{2}/\d{2}/\d{4})", re.I | re.S
+)
+_IMPORTE_LABEL = re.compile(
+    r"Importe\s+Total[^\d\-]{0,15}\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2})", re.I
+)
+_MONTO_ANY = re.compile(r"\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2})")
+# Código de comprobante AFIP → tipo (01 Fact A, 06 Fact B, 11 Fact C, etc.)
+_COD = re.compile(r"C[oó]d(?:igo)?\.?\s*0?(\d{1,3})", re.I)
+
+_COD_TIPO = {
+    "1": "Factura A", "2": "Nota de Débito A", "3": "Nota de Crédito A",
+    "6": "Factura B", "7": "Nota de Débito B", "8": "Nota de Crédito B",
+    "11": "Factura C", "12": "Nota de Débito C", "13": "Nota de Crédito C",
+    "51": "Factura M", "81": "Tique Factura A", "82": "Tique Factura B",
+    "83": "Tique", "201": "Factura de Crédito MiPyME A",
+    "206": "Factura de Crédito MiPyME B", "211": "Factura de Crédito MiPyME C",
+}
+
+
+@dataclass
+class FacturaData:
+    punto_venta: str | None = None
+    numero_comprobante: str | None = None
+    cae: str | None = None
+    cae_vto: str | None = None
+    importe_total: str | None = None
+    cuit_emisor: str | None = None
+    cuits_detectados: list[str] = field(default_factory=list)
+    tipo: str | None = None
+    warnings: list[str] = field(default_factory=list)
+    texto: str = ""
+
+
+def _norm_cuit(raw: str) -> str:
+    d = re.sub(r"\D", "", raw)
+    return f"{d[:2]}-{d[2:10]}-{d[10]}" if len(d) == 11 else raw
+
+
+def _monto_a_float(s: str) -> float:
+    return float(s.replace(".", "").replace(",", "."))
+
+
+def parse_factura(text: str) -> FacturaData:
+    """Extrae los campos de una factura a partir del texto ya desbloqueado."""
+    r = FacturaData(texto=text)
+
+    letras = sum(c.isalnum() for c in text)
+    if letras < 20:
+        r.warnings.append(
+            "El PDF casi no tiene texto: probablemente sea una imagen escaneada. "
+            "Esta herramienta lee facturas digitales (con texto). Para escaneadas "
+            "haría falta habilitar OCR."
+        )
+        return r
+
+    # CUITs: todos los detectados + heurística para el emisor.
+    todos: list[str] = []
+    for m in _CUIT_ANY.finditer(text):
+        c = _norm_cuit(m.group(1))
+        if len(re.sub(r"\D", "", c)) == 11 and c not in todos:
+            todos.append(c)
+    r.cuits_detectados = todos
+    etiquetados = [_norm_cuit(m.group(1)) for m in _CUIT_LABEL.finditer(text)]
+    if etiquetados:
+        r.cuit_emisor = etiquetados[0]
+    elif todos:
+        r.cuit_emisor = todos[0]
+
+    # Punto de venta + número de comprobante.
+    pv = _PV_LABEL.search(text)
+    comp = _COMP_LABEL.search(text)
+    if pv:
+        r.punto_venta = pv.group(1).zfill(5)
+    if comp:
+        r.numero_comprobante = comp.group(1).zfill(8)
+    if not (r.punto_venta and r.numero_comprobante):
+        combo = _PV_COMP_COMBO.search(text)
+        if combo:
+            r.punto_venta = r.punto_venta or combo.group(1).zfill(5)
+            r.numero_comprobante = r.numero_comprobante or combo.group(2).zfill(8)
+
+    # CAE y su vencimiento.
+    cae = _CAE.search(text)
+    if cae:
+        r.cae = cae.group(1)
+    vto = _CAE_VTO.search(text)
+    if vto:
+        r.cae_vto = vto.group(1)
+
+    # Importe total: preferimos el rotulado; si no, el monto más alto.
+    imp = _IMPORTE_LABEL.search(text)
+    if imp:
+        r.importe_total = imp.group(1)
+    else:
+        montos = _MONTO_ANY.findall(text)
+        if montos:
+            r.importe_total = max(montos, key=_monto_a_float)
+            r.warnings.append(
+                'No se encontró la etiqueta "Importe Total"; se tomó el monto '
+                "más alto del documento. Verificá el valor."
+            )
+
+    # Tipo de comprobante (best-effort).
+    cod = _COD.search(text)
+    if cod and cod.group(1) in _COD_TIPO:
+        r.tipo = f"{_COD_TIPO[cod.group(1)]} (cód. {cod.group(1)})"
+
+    faltantes = [
+        etiqueta
+        for etiqueta, valor in (
+            ("punto de venta", r.punto_venta),
+            ("número de comprobante", r.numero_comprobante),
+            ("CAE", r.cae),
+            ("importe", r.importe_total),
+            ("CUIT", r.cuit_emisor),
+        )
+        if not valor
+    ]
+    if faltantes:
+        r.warnings.append(
+            "No se pudo identificar automáticamente: "
+            + ", ".join(faltantes)
+            + ". Revisá el texto extraído abajo."
+        )
+    return r
+
+
+def procesar_pdf(data: bytes, password: str = "") -> FacturaData:
+    """Pipeline completo: desbloquear → extraer texto → parsear campos."""
+    desbloqueado = unlock_pdf(data, password=password)
+    texto = extract_text(desbloqueado)
+    return parse_factura(texto)

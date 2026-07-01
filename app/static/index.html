@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Facturas — Desbloquear y extraer datos</title>
+  <style>
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --panel2: #334155; --line: #475569;
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --accent2: #0ea5e9;
+      --ok: #34d399; --warn: #fbbf24; --err: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 1.6rem; margin: 8px 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 24px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+      padding: 20px; margin-bottom: 18px;
+    }
+    label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+    input[type=password], input[type=text] {
+      width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
+      background: var(--panel2); color: var(--text); font-size: 1rem;
+    }
+    button {
+      background: var(--accent2); color: #04222e; border: 0; border-radius: 10px;
+      padding: 11px 18px; font-size: 1rem; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: var(--accent); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+    .row > div { flex: 1; min-width: 180px; }
+    .drop {
+      border: 2px dashed var(--line); border-radius: 12px; padding: 32px 16px;
+      text-align: center; color: var(--muted); cursor: pointer; transition: .15s;
+    }
+    .drop.hover, .drop:hover { border-color: var(--accent); color: var(--text); background: #1b2a41; }
+    .drop b { color: var(--accent); }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+    @media (max-width: 520px) { .fields { grid-template-columns: 1fr; } }
+    .field { background: var(--panel2); border-radius: 10px; padding: 12px 14px; }
+    .field .k { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .field .v { font-size: 1.25rem; font-weight: 700; margin-top: 2px; word-break: break-word; }
+    .field .v.empty { color: var(--err); font-weight: 500; font-size: 1rem; }
+    .field.wide { grid-column: 1 / -1; }
+    .msg { border-radius: 10px; padding: 10px 14px; margin-top: 12px; font-size: .92rem; }
+    .msg.err { background: #4c1d1d; color: #fecaca; border: 1px solid #7f1d1d; }
+    .msg.warn { background: #422f0b; color: #fde68a; border: 1px solid #78500a; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .chip { background: #0b2233; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+    details { margin-top: 14px; }
+    summary { cursor: pointer; color: var(--accent); }
+    pre { background: #0b1220; border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+      overflow: auto; max-height: 340px; font-size: .8rem; white-space: pre-wrap; }
+    .spin { display: inline-block; width: 16px; height: 16px; border: 2px solid #04222e;
+      border-top-color: transparent; border-radius: 50%; animation: s .7s linear infinite; vertical-align: -3px; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    .topbar { display: flex; justify-content: space-between; align-items: center; }
+    .link { background: none; color: var(--muted); padding: 4px 8px; font-weight: 500; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Facturas</h1>
+        <p class="sub">Subí una factura en PDF: la desbloqueo y extraigo punto de venta, comprobante, CAE, importe y CUIT.</p>
+      </div>
+      <button id="logout" class="link hidden" onclick="logout()">Salir</button>
+    </div>
+
+    <!-- Login -->
+    <div id="login" class="card hidden">
+      <label for="pin">PIN de acceso</label>
+      <div class="row">
+        <div><input type="password" id="pin" placeholder="Ingresá el PIN" autocomplete="off" /></div>
+        <button onclick="login()">Entrar</button>
+      </div>
+      <div id="loginMsg" class="msg err hidden"></div>
+    </div>
+
+    <!-- Uploader -->
+    <div id="uploader" class="card hidden">
+      <div id="drop" class="drop">
+        <p style="margin:0"><b>Elegí un PDF</b> o arrastralo acá</p>
+        <p class="muted" id="fileName" style="margin:8px 0 0"></p>
+      </div>
+      <input type="file" id="file" accept="application/pdf,.pdf" class="hidden" />
+      <div id="pwWrap" class="hidden" style="margin-top:14px">
+        <label for="pw">Contraseña del PDF (si la pide)</label>
+        <input type="text" id="pw" placeholder="Solo si el PDF pide clave para abrirse" autocomplete="off" />
+      </div>
+      <div style="margin-top:16px">
+        <button id="go" onclick="procesar()" disabled>Procesar factura</button>
+      </div>
+      <div id="parseMsg" class="msg err hidden"></div>
+    </div>
+
+    <!-- Result -->
+    <div id="result" class="card hidden">
+      <div class="topbar" style="margin-bottom:10px">
+        <strong id="resArchivo"></strong>
+        <button class="link" onclick="reset()">Procesar otra</button>
+      </div>
+      <div class="fields">
+        <div class="field"><div class="k">Punto de venta</div><div class="v" id="f_pv"></div></div>
+        <div class="field"><div class="k">Nº de comprobante</div><div class="v" id="f_comp"></div></div>
+        <div class="field"><div class="k">CAE</div><div class="v" id="f_cae"></div></div>
+        <div class="field"><div class="k">Vto. CAE</div><div class="v" id="f_vto"></div></div>
+        <div class="field"><div class="k">Importe total</div><div class="v" id="f_imp"></div></div>
+        <div class="field"><div class="k">CUIT (emisor)</div><div class="v" id="f_cuit"></div></div>
+        <div class="field wide" id="tipoWrap"><div class="k">Tipo de comprobante</div><div class="v" id="f_tipo"></div></div>
+        <div class="field wide" id="cuitsWrap"><div class="k">CUIT/CUIL detectados</div><div class="chips" id="f_cuits"></div></div>
+      </div>
+      <div id="warns"></div>
+      <details>
+        <summary>Ver texto extraído (para verificar)</summary>
+        <pre id="rawText"></pre>
+      </details>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let selected = null;
+
+    async function boot() {
+      const cfg = await fetch('/api/config').then(r => r.json());
+      if (cfg.autenticado) { showApp(); }
+      else { $('login').classList.remove('hidden'); $('pin').focus(); }
+    }
+
+    function showApp() {
+      $('login').classList.add('hidden');
+      $('uploader').classList.remove('hidden');
+      $('logout').classList.remove('hidden');
+    }
+
+    async function login() {
+      const pin = $('pin').value;
+      const fd = new FormData(); fd.append('pin', pin);
+      const r = await fetch('/api/login', { method: 'POST', body: fd });
+      if (r.ok) { $('loginMsg').classList.add('hidden'); showApp(); }
+      else {
+        const d = await r.json().catch(() => ({}));
+        $('loginMsg').textContent = d.detail || 'PIN incorrecto';
+        $('loginMsg').classList.remove('hidden');
+      }
+    }
+
+    async function logout() {
+      await fetch('/api/logout', { method: 'POST' });
+      location.reload();
+    }
+
+    // --- Selección de archivo (click + drag&drop) ---
+    $('drop').addEventListener('click', () => $('file').click());
+    $('file').addEventListener('change', (e) => setFile(e.target.files[0]));
+    ['dragover', 'dragenter'].forEach(ev => $('drop').addEventListener(ev, (e) => {
+      e.preventDefault(); $('drop').classList.add('hover');
+    }));
+    ['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, (e) => {
+      e.preventDefault(); $('drop').classList.remove('hover');
+    }));
+    $('drop').addEventListener('drop', (e) => { if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); });
+
+    function setFile(f) {
+      if (!f) return;
+      selected = f;
+      $('fileName').textContent = f.name;
+      $('go').disabled = false;
+      $('parseMsg').classList.add('hidden');
+    }
+
+    function reset() {
+      $('result').classList.add('hidden');
+      $('uploader').classList.remove('hidden');
+      selected = null; $('file').value = ''; $('fileName').textContent = '';
+      $('go').disabled = true; $('pwWrap').classList.add('hidden'); $('pw').value = '';
+    }
+
+    async function procesar() {
+      if (!selected) return;
+      const btn = $('go'); btn.disabled = true;
+      btn.innerHTML = '<span class="spin"></span> Procesando…';
+      $('parseMsg').classList.add('hidden');
+      const fd = new FormData();
+      fd.append('file', selected);
+      fd.append('password', $('pw').value || '');
+      try {
+        const r = await fetch('/api/parse', { method: 'POST', body: fd });
+        const d = await r.json();
+        if (!r.ok) {
+          if (r.status === 422 && /contraseña de apertura/i.test(d.detail || '')) {
+            $('pwWrap').classList.remove('hidden');
+          }
+          throw new Error(d.detail || 'Error al procesar');
+        }
+        render(d);
+      } catch (err) {
+        $('parseMsg').textContent = err.message;
+        $('parseMsg').classList.remove('hidden');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Procesar factura';
+      }
+    }
+
+    function val(el, v) {
+      const node = $(el);
+      if (v) { node.textContent = v; node.classList.remove('empty'); }
+      else { node.textContent = 'No detectado'; node.classList.add('empty'); }
+    }
+
+    function render(d) {
+      $('uploader').classList.add('hidden');
+      $('result').classList.remove('hidden');
+      $('resArchivo').textContent = d.archivo || '';
+      val('f_pv', d.punto_venta);
+      val('f_comp', d.numero_comprobante);
+      val('f_cae', d.cae);
+      val('f_vto', d.cae_vto);
+      val('f_imp', d.importe_total ? '$ ' + d.importe_total : null);
+      val('f_cuit', d.cuit_emisor);
+
+      if (d.tipo) { $('tipoWrap').classList.remove('hidden'); $('f_tipo').textContent = d.tipo; }
+      else $('tipoWrap').classList.add('hidden');
+
+      const cuits = d.cuits_detectados || [];
+      if (cuits.length) {
+        $('cuitsWrap').classList.remove('hidden');
+        $('f_cuits').innerHTML = cuits.map(c => `<span class="chip">${c}</span>`).join('');
+      } else $('cuitsWrap').classList.add('hidden');
+
+      $('warns').innerHTML = (d.warnings || [])
+        .map(w => `<div class="msg warn">${w}</div>`).join('');
+      $('rawText').textContent = d.texto || '(sin texto)';
+    }
+
+    boot();
+  </script>
+</body>
+</html>
