@@ -235,6 +235,31 @@ def _first(rows: list[dict], label_re, value_re):
     return None
 
 
+def _tokens_xy(words: list) -> list[tuple[float, float, str]]:
+    """[(x_centro, y_centro, texto)] de cada palabra no vacía."""
+    return [
+        ((w[0] + w[2]) / 2.0, (w[1] + w[3]) / 2.0, (w[4] or "").strip())
+        for w in words
+        if (w[4] or "").strip()
+    ]
+
+
+def _nearest_cuit(words: list, anchor_re, exclude: set) -> str | None:
+    """CUIT más cercano (distancia Manhattan) a la primera etiqueta que matchee
+    `anchor_re`, excluyendo los CUIT de `exclude`. Sirve de fallback cuando el
+    valor no está justo a la derecha de su etiqueta."""
+    toks = _tokens_xy(words)
+    anchor = next(((x, y) for x, y, t in toks if anchor_re.search(t)), None)
+    if not anchor:
+        return None
+    cands = [
+        (abs(x - anchor[0]) + abs(y - anchor[1]), _norm_cuit(t))
+        for x, y, t in toks
+        if _RE_CUIT_TOK.fullmatch(t) and _norm_cuit(t) not in exclude
+    ]
+    return min(cands)[1] if cands else None
+
+
 def _extract_spatial(words: list, page_w: float) -> dict:
     """Campos ubicados por posición en facturas ARCA (best-effort)."""
     out: dict = {}
@@ -266,6 +291,18 @@ def _extract_spatial(words: list, page_w: float) -> dict:
         out["cuit_emisor"] = cuit_der
         if cuit_izq and cuit_izq != cuit_der:
             out["cuit_receptor"] = cuit_izq
+    # Fallback por cercanía: si hay emisor pero el receptor no cayó por el split
+    # izquierda/derecha, tomar el CUIT más cercano a la etiqueta del receptor
+    # (CUIT/CUIL, o su bloque "Apellido y Nombre / Razón Social").
+    if out.get("cuit_emisor") and not out.get("cuit_receptor"):
+        for anchor_re in (
+            re.compile(r"CUIT\s*/\s*CUIL|CUIL", re.I),
+            re.compile(r"Apellido", re.I),
+        ):
+            rc = _nearest_cuit(words, anchor_re, {out["cuit_emisor"]})
+            if rc:
+                out["cuit_receptor"] = rc
+                break
 
     h = _first(rows, re.compile(r"\bDNI\b|Documento|Nro\.?\s*Doc", re.I), _RE_DNI_TOK)
     if h:
