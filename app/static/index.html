@@ -117,6 +117,7 @@
         <div class="field"><div class="k">CAE</div><div class="v" id="f_cae"></div></div>
         <div class="field"><div class="k">Vto. CAE</div><div class="v" id="f_vto"></div></div>
         <div class="field wide"><div class="k">Importe total</div><div class="v" id="f_imp"></div></div>
+        <div class="field wide hidden" id="dniWrap"><div class="k">DNI receptor</div><div class="v" id="f_dni"></div></div>
         <div class="field wide" id="tipoWrap"><div class="k">Tipo de comprobante</div><div class="v" id="f_tipo"></div></div>
         <div class="field wide" id="cuitsWrap"><div class="k">Todos los CUIT/CUIL detectados</div><div class="chips" id="f_cuits"></div></div>
       </div>
@@ -230,6 +231,11 @@
       val('f_imp', d.importe_total ? '$ ' + d.importe_total : null);
       val('f_cuit', d.cuit_emisor);
       val('f_cuit_recep', d.cuit_receptor);
+
+      if (d.dni_receptor) {
+        $('dniWrap').classList.remove('hidden');
+        $('f_dni').textContent = Number(d.dni_receptor).toLocaleString('es-AR');
+      } else $('dniWrap').classList.add('hidden');
 
       if (d.tipo) { $('tipoWrap').classList.remove('hidden'); $('f_tipo').textContent = d.tipo; }
       else $('tipoWrap').classList.add('hidden');

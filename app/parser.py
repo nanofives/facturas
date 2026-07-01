@@ -62,6 +62,13 @@ _CUIT_RECEPTOR = re.compile(
     r"C\.?\s*U\.?\s*I\.?\s*T\.?\s*/\s*C\.?\s*U\.?\s*I\.?\s*L\.?[^\d]{0,8}(\d{2}[-\s]?\d{8}[-\s]?\d)",
     re.I,
 )
+# DNI del receptor (facturas B/C a consumidor final o persona): "DNI: 12.345.678",
+# "Documento: 12345678", "Nro. Doc.: 12345678". Acepta 7-8 dígitos con o sin puntos.
+_DNI = re.compile(
+    r"(?:D\.?\s*N\.?\s*I\.?|Documento|Nro\.?\s*Doc\.?)"
+    r"[^\d]{0,10}(\d{1,2}(?:\.\d{3}){2}|\d{7,8})(?!\d)",
+    re.I,
+)
 _PV_LABEL = re.compile(r"Punto\s+de\s+Venta[^\d]{0,10}(\d{1,5})", re.I)
 _COMP_LABEL = re.compile(
     r"Comp(?:\.|robante)?\s*(?:Nro\.?|N[°ºo]|N[uú]mero)?[^\d]{0,10}(\d{1,8})", re.I
@@ -98,6 +105,7 @@ class FacturaData:
     importe_total: str | None = None
     cuit_emisor: str | None = None
     cuit_receptor: str | None = None
+    dni_receptor: str | None = None
     cuits_detectados: list[str] = field(default_factory=list)
     tipo: str | None = None
     warnings: list[str] = field(default_factory=list)
@@ -107,6 +115,10 @@ class FacturaData:
 def _norm_cuit(raw: str) -> str:
     d = re.sub(r"\D", "", raw)
     return f"{d[:2]}-{d[2:10]}-{d[10]}" if len(d) == 11 else raw
+
+
+def _norm_dni(raw: str) -> str:
+    return re.sub(r"\D", "", raw)
 
 
 def _monto_a_float(s: str) -> float:
@@ -152,6 +164,11 @@ def parse_factura(text: str) -> FacturaData:
         r.cuit_receptor = recep_cuit
     else:
         r.cuit_receptor = next((c for c in todos if c != emisor), None)
+
+    # DNI del receptor (documento), típico en facturas B/C.
+    dni_m = _DNI.search(text)
+    if dni_m:
+        r.dni_receptor = _norm_dni(dni_m.group(1))
 
     # Punto de venta + número de comprobante.
     pv = _PV_LABEL.search(text)
