@@ -45,11 +45,16 @@
     .muted { color: var(--muted); }
     .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
     @media (max-width: 520px) { .fields { grid-template-columns: 1fr; } }
-    .field { background: var(--panel2); border-radius: 10px; padding: 12px 14px; }
+    .field { position: relative; background: var(--panel2); border-radius: 10px; padding: 12px 46px 12px 14px; }
     .field .k { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .field .v { font-size: 1.25rem; font-weight: 700; margin-top: 2px; word-break: break-word; }
     .field .v.empty { color: var(--err); font-weight: 500; font-size: 1rem; }
     .field.wide { grid-column: 1 / -1; }
+    .copy { position: absolute; top: 10px; right: 10px; background: transparent; border: 1px solid var(--line);
+      color: var(--muted); border-radius: 6px; padding: 3px 7px; font-size: .8rem; line-height: 1; cursor: pointer; }
+    .copy:hover { color: var(--accent); border-color: var(--accent); }
+    .copy.hidden { display: none; }
+    .copy.ok { color: var(--ok); border-color: var(--ok); }
     .msg { border-radius: 10px; padding: 10px 14px; margin-top: 12px; font-size: .92rem; }
     .msg.err { background: #4c1d1d; color: #fecaca; border: 1px solid #7f1d1d; }
     .msg.warn { background: #422f0b; color: #fde68a; border: 1px solid #78500a; }
@@ -122,14 +127,14 @@
         </div>
       </div>
       <div class="fields">
-        <div class="field"><div class="k">Punto de venta</div><div class="v" id="f_pv"></div></div>
-        <div class="field"><div class="k">Nº de comprobante</div><div class="v" id="f_comp"></div></div>
-        <div class="field"><div class="k">CUIT emisor</div><div class="v" id="f_cuit"></div></div>
-        <div class="field"><div class="k">CUIT / DNI receptor</div><div class="v" id="f_cuit_recep"></div></div>
-        <div class="field"><div class="k">CAE</div><div class="v" id="f_cae"></div></div>
-        <div class="field"><div class="k">Vto. CAE</div><div class="v" id="f_vto"></div></div>
-        <div class="field wide"><div class="k">Importe total</div><div class="v" id="f_imp"></div></div>
-        <div class="field wide" id="tipoWrap"><div class="k">Tipo de comprobante</div><div class="v" id="f_tipo"></div></div>
+        <div class="field"><div class="k">Punto de venta</div><div class="v" id="f_pv"></div><button class="copy hidden" data-target="f_pv" title="Copiar" aria-label="Copiar">📋</button></div>
+        <div class="field"><div class="k">Nº de comprobante</div><div class="v" id="f_comp"></div><button class="copy hidden" data-target="f_comp" title="Copiar" aria-label="Copiar">📋</button></div>
+        <div class="field"><div class="k">CUIT emisor</div><div class="v" id="f_cuit"></div><button class="copy hidden" data-target="f_cuit" title="Copiar" aria-label="Copiar">📋</button></div>
+        <div class="field"><div class="k">CUIT / DNI receptor</div><div class="v" id="f_cuit_recep"></div><button class="copy hidden" data-target="f_cuit_recep" title="Copiar" aria-label="Copiar">📋</button></div>
+        <div class="field"><div class="k">CAE</div><div class="v" id="f_cae"></div><button class="copy hidden" data-target="f_cae" title="Copiar" aria-label="Copiar">📋</button></div>
+        <div class="field"><div class="k">Vto. CAE</div><div class="v" id="f_vto"></div><button class="copy hidden" data-target="f_vto" title="Copiar" aria-label="Copiar">📋</button></div>
+        <div class="field wide"><div class="k">Importe total</div><div class="v" id="f_imp"></div><button class="copy hidden" data-target="f_imp" title="Copiar" aria-label="Copiar">📋</button></div>
+        <div class="field wide" id="tipoWrap"><div class="k">Tipo de comprobante</div><div class="v" id="f_tipo"></div><button class="copy hidden" data-target="f_tipo" title="Copiar" aria-label="Copiar">📋</button></div>
         <div class="field wide" id="cuitsWrap"><div class="k">Todos los CUIT/CUIL detectados</div><div class="chips" id="f_cuits"></div></div>
       </div>
       <div id="warns"></div>
@@ -237,10 +242,18 @@
       }
     }
 
-    function val(el, v) {
-      const node = $(el);
-      if (v) { node.textContent = v; node.classList.remove('empty'); }
-      else { node.textContent = 'No detectado'; node.classList.add('empty'); }
+    function val(id, disp, copy) {
+      const node = $(id);
+      const btn = node.parentElement.querySelector('.copy');
+      if (disp) {
+        node.textContent = disp;
+        node.classList.remove('empty');
+        if (btn) { btn.dataset.value = (copy ?? disp); btn.classList.remove('hidden'); }
+      } else {
+        node.textContent = 'No detectado';
+        node.classList.add('empty');
+        if (btn) btn.classList.add('hidden');
+      }
     }
 
     function render(d) {
@@ -253,19 +266,18 @@
       val('f_comp', d.numero_comprobante);
       val('f_cae', d.cae);
       val('f_vto', d.cae_vto);
-      val('f_imp', d.importe_total ? '$ ' + d.importe_total : null);
+      val('f_imp', d.importe_total ? '$ ' + d.importe_total : null, d.importe_total);
       val('f_cuit', d.cuit_emisor);
       // CUIT del receptor; si no hay, mostrar el DNI (consumidor final).
       if (d.cuit_receptor) {
         val('f_cuit_recep', d.cuit_receptor);
       } else if (d.dni_receptor) {
-        $('f_cuit_recep').textContent = 'DNI ' + Number(d.dni_receptor).toLocaleString('es-AR');
-        $('f_cuit_recep').classList.remove('empty');
+        val('f_cuit_recep', 'DNI ' + Number(d.dni_receptor).toLocaleString('es-AR'), d.dni_receptor);
       } else {
         val('f_cuit_recep', null);
       }
 
-      if (d.tipo) { $('tipoWrap').classList.remove('hidden'); $('f_tipo').textContent = d.tipo; }
+      if (d.tipo) { $('tipoWrap').classList.remove('hidden'); val('f_tipo', d.tipo); }
       else $('tipoWrap').classList.add('hidden');
 
       const cuits = d.cuits_detectados || [];
@@ -316,6 +328,26 @@
       await fetch('/api/history/' + encodeURIComponent(id), { method: 'DELETE' });
       loadHistory();
     }
+
+    // --- Copiar al portapapeles (botón de cada campo) ---
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.copy');
+      if (!btn) return;
+      const text = btn.dataset.value || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        try { document.execCommand('copy'); } catch {}
+        ta.remove();
+      }
+      const prev = btn.textContent;
+      btn.textContent = '✓'; btn.classList.add('ok');
+      setTimeout(() => { btn.textContent = prev; btn.classList.remove('ok'); }, 1200);
+    });
 
     boot();
   </script>
