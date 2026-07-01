@@ -25,6 +25,11 @@ Clínicas; se hostea en el mismo server (`mariano-server`) y sale por
   sin build. Login con PIN → subir PDF → tabla de campos + texto extraído.
 - **Auth:** `AUTH_PIN` por env; cookie de sesión firmada con `SESSION_SECRET`
   (Starlette SessionMiddleware). Si `AUTH_PIN` está vacío, la app queda abierta.
+- **Historial:** guarda las últimas `HISTORY_MAX` (30) facturas en
+  `DATA_DIR/history/<id>/` (`factura.pdf` + `meta.json` con campos y `texto`).
+  Endpoints `GET/DELETE /api/history[/{id}][/pdf]`. En producción `DATA_DIR=/data`
+  es un volumen (`facturas-data`). Sirve de referencia para afinar las regex del
+  parser contra facturas reales (leer `meta.json` vía SSH `docker exec`).
 
 ## Comandos
 

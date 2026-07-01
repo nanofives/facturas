@@ -19,7 +19,9 @@ escaneado (imagen), lo detecta y avisa.
   extrae el texto y un parser con regex identifica los campos.
 - **Frontend:** una sola página estática (`app/static/index.html`), sin build.
 - **Auth:** un PIN por variable de entorno (cookie de sesión firmada).
-- No usa base de datos: cada PDF se procesa en memoria y se descarta.
+- **Historial:** guarda las últimas `HISTORY_MAX` facturas (PDF + texto extraído
+  + campos) en `DATA_DIR/history`, como referencia y para depurar la detección.
+  Se puede ver, descargar el PDF y borrar desde la UI.
 
 ## Desarrollo local
 

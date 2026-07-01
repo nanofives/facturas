@@ -12,4 +12,7 @@ __pycache__/
 *.pdf
 samples/
 
+# Historial local (PDFs + texto extraído) — datos sensibles
+data/
+
 .DS_Store

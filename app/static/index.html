@@ -63,7 +63,16 @@
       border-top-color: transparent; border-radius: 50%; animation: s .7s linear infinite; vertical-align: -3px; }
     @keyframes s { to { transform: rotate(360deg); } }
     .topbar { display: flex; justify-content: space-between; align-items: center; }
-    .link { background: none; color: var(--muted); padding: 4px 8px; font-weight: 500; font-size: .85rem; }
+    .link { background: none; color: var(--muted); padding: 4px 8px; font-weight: 500; font-size: .85rem; text-decoration: none; }
+    a.link:hover { color: var(--accent); }
+    .histrow { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-top: 1px solid var(--line); }
+    .histrow:first-child { border-top: 0; }
+    .hi-main { flex: 1; cursor: pointer; min-width: 0; }
+    .hi-main:hover .hi-t { color: var(--accent); }
+    .hi-t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hi-s { font-size: .82rem; color: var(--muted); }
+    .hi-del { background: none; color: var(--muted); padding: 4px 8px; font-size: 1rem; }
+    .hi-del:hover { color: var(--err); }
   </style>
 </head>
 <body>
@@ -107,7 +116,10 @@
     <div id="result" class="card hidden">
       <div class="topbar" style="margin-bottom:10px">
         <strong id="resArchivo"></strong>
-        <button class="link" onclick="reset()">Procesar otra</button>
+        <div style="display:flex;gap:6px">
+          <a id="dlPdf" class="link hidden" href="#" target="_blank" rel="noopener">Descargar PDF</a>
+          <button class="link" onclick="reset()">Procesar otra</button>
+        </div>
       </div>
       <div class="fields">
         <div class="field"><div class="k">Punto de venta</div><div class="v" id="f_pv"></div></div>
@@ -127,6 +139,15 @@
         <pre id="rawText"></pre>
       </details>
     </div>
+
+    <!-- Historial -->
+    <div id="histCard" class="card hidden">
+      <div class="topbar" style="margin-bottom:10px">
+        <strong>Historial (últimas facturas)</strong>
+        <button class="link" onclick="loadHistory()">Actualizar</button>
+      </div>
+      <div id="histList" class="muted">Cargando…</div>
+    </div>
   </div>
 
   <script>
@@ -143,6 +164,8 @@
       $('login').classList.add('hidden');
       $('uploader').classList.remove('hidden');
       $('logout').classList.remove('hidden');
+      $('histCard').classList.remove('hidden');
+      loadHistory();
     }
 
     async function login() {
@@ -206,6 +229,7 @@
           throw new Error(d.detail || 'Error al procesar');
         }
         render(d);
+        loadHistory();
       } catch (err) {
         $('parseMsg').textContent = err.message;
         $('parseMsg').classList.remove('hidden');
@@ -224,6 +248,8 @@
       $('uploader').classList.add('hidden');
       $('result').classList.remove('hidden');
       $('resArchivo').textContent = d.archivo || '';
+      if (d.id) { $('dlPdf').href = '/api/history/' + d.id + '/pdf'; $('dlPdf').classList.remove('hidden'); }
+      else $('dlPdf').classList.add('hidden');
       val('f_pv', d.punto_venta);
       val('f_comp', d.numero_comprobante);
       val('f_cae', d.cae);
@@ -249,6 +275,44 @@
       $('warns').innerHTML = (d.warnings || [])
         .map(w => `<div class="msg warn">${w}</div>`).join('');
       $('rawText').textContent = d.texto || '(sin texto)';
+    }
+
+    // --- Historial ---
+    const esc = (s) => String(s ?? '').replace(/[&<>"]/g,
+      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+    async function loadHistory() {
+      try {
+        const rows = await fetch('/api/history').then(r => r.json());
+        if (!rows.length) { $('histList').textContent = 'Todavía no procesaste facturas.'; return; }
+        $('histList').innerHTML = rows.map(h => {
+          const p = [];
+          if (h.fecha) p.push(esc(h.fecha.replace('T', ' ')));
+          if (h.numero_comprobante) p.push('N° ' + esc((h.punto_venta ? h.punto_venta + '-' : '') + h.numero_comprobante));
+          if (h.importe_total) p.push('$ ' + esc(h.importe_total));
+          if (h.warnings) p.push('⚠ ' + h.warnings);
+          return `<div class="histrow">
+            <div class="hi-main" onclick="openHistory('${esc(h.id)}')">
+              <div class="hi-t">${esc(h.archivo || h.id)}</div>
+              <div class="hi-s">${p.join('  ·  ')}</div>
+            </div>
+            <a class="link" href="/api/history/${esc(h.id)}/pdf" target="_blank" rel="noopener">PDF</a>
+            <button class="hi-del" title="Borrar" onclick="delHistory('${esc(h.id)}')">✕</button>
+          </div>`;
+        }).join('');
+      } catch { $('histList').textContent = 'No se pudo cargar el historial.'; }
+    }
+
+    async function openHistory(id) {
+      const d = await fetch('/api/history/' + encodeURIComponent(id)).then(r => r.json());
+      render(d);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function delHistory(id) {
+      if (!confirm('¿Borrar esta entrada del historial?')) return;
+      await fetch('/api/history/' + encodeURIComponent(id), { method: 'DELETE' });
+      loadHistory();
     }
 
     boot();

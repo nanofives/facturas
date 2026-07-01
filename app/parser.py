@@ -69,20 +69,29 @@ _DNI = re.compile(
     r"[^\d]{0,10}(\d{1,2}(?:\.\d{3}){2}|\d{7,8})(?!\d)",
     re.I,
 )
-_PV_LABEL = re.compile(r"Punto\s+de\s+Venta[^\d]{0,10}(\d{1,5})", re.I)
+_PV_LABEL = re.compile(r"P(?:un)?to\.?\s*(?:de\s+)?Venta[^\d]{0,10}(\d{1,5})", re.I)
 _COMP_LABEL = re.compile(
     r"Comp(?:\.|robante)?\s*(?:Nro\.?|N[°ºo]|N[uú]mero)?[^\d]{0,10}(\d{1,8})", re.I
 )
 # "0003-00000123" (punto de venta - número), variante del encabezado.
 _PV_COMP_COMBO = re.compile(r"(?<!\d)(\d{4,5})\s*[-–]\s*(\d{8})(?!\d)")
-_CAE = re.compile(r"CAEA?\b[^\d]{0,20}(?<!\d)(\d{14})(?!\d)", re.I | re.S)
+# CAE: "CAE", "C.A.E." (con puntos/espacios), "CAEA" o "Código de Autorización".
+# El número es de 14 dígitos.
+_CAE = re.compile(
+    r"(?<![A-Za-z])(?:C\.?\s*A\.?\s*E\.?\s*A?|C[óo]d(?:igo)?\.?\s+de\s+Autorizaci[óo]n)"
+    r"[^\d]{0,30}(?<!\d)(\d{14})(?!\d)",
+    re.I | re.S,
+)
+# Fallback: cualquier número aislado de 14 dígitos (el CAE suele ser el único).
+_CAE_ANY = re.compile(r"(?<!\d)(\d{14})(?!\d)")
 _CAE_VTO = re.compile(
     r"(?:Vto\.?|Vencimiento)[^\d]{0,25}(\d{2}/\d{2}/\d{4})", re.I | re.S
 )
-_IMPORTE_LABEL = re.compile(
-    r"Importe\s+Total[^\d\-]{0,15}\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2})", re.I
-)
-_MONTO_ANY = re.compile(r"\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2})")
+# Monto argentino: "1.234,56", "1234,56" o "12,00" (con o sin separador de miles).
+_MONTO_SUB = r"(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})"
+_IMPORTE_LABEL = re.compile(r"Importe\s+Total[^\d]{0,20}\$?\s*(" + _MONTO_SUB + r")", re.I)
+_TOTAL_LABEL = re.compile(r"\bTotal\b[^\d]{0,12}\$?\s*(" + _MONTO_SUB + r")", re.I)
+_MONTO_ANY = re.compile(r"\$?\s*(" + _MONTO_SUB + r")")
 # Código de comprobante AFIP → tipo (01 Fact A, 06 Fact B, 11 Fact C, etc.)
 _COD = re.compile(r"C[oó]d(?:igo)?\.?\s*0?(\d{1,3})", re.I)
 
@@ -123,6 +132,28 @@ def _norm_dni(raw: str) -> str:
 
 def _monto_a_float(s: str) -> float:
     return float(s.replace(".", "").replace(",", "."))
+
+
+def _find_importe(text: str) -> tuple[str | None, bool]:
+    """Devuelve (importe, confiable). Prioriza la etiqueta "Importe Total"."""
+    m = _IMPORTE_LABEL.search(text)
+    if m:
+        return m.group(1), True
+    # Primer monto que aparezca justo después de "Importe Total".
+    lbl = re.search(r"Importe\s+Total", text, re.I)
+    if lbl:
+        mm = _MONTO_ANY.search(text, lbl.end(), lbl.end() + 60)
+        if mm:
+            return mm.group(1), True
+    # "Total" rotulado (última aparición, suele ser el total final): confianza media.
+    tots = list(_TOTAL_LABEL.finditer(text))
+    if tots:
+        return tots[-1].group(1), False
+    # Sin etiqueta: monto más alto (baja confianza).
+    montos = _MONTO_ANY.findall(text)
+    if montos:
+        return max(montos, key=_monto_a_float), False
+    return None, False
 
 
 def parse_factura(text: str) -> FacturaData:
@@ -183,26 +214,32 @@ def parse_factura(text: str) -> FacturaData:
             r.punto_venta = r.punto_venta or combo.group(1).zfill(5)
             r.numero_comprobante = r.numero_comprobante or combo.group(2).zfill(8)
 
-    # CAE y su vencimiento.
+    # CAE: etiqueta ("CAE"/"C.A.E."/"Código de Autorización") + 14 dígitos; si no,
+    # fallback a un número aislado de 14 dígitos.
     cae = _CAE.search(text)
     if cae:
         r.cae = cae.group(1)
+    else:
+        candidatos = list(dict.fromkeys(_CAE_ANY.findall(text)))
+        if len(candidatos) == 1:
+            r.cae = candidatos[0]
+        elif candidatos:
+            r.cae = candidatos[-1]  # el CAE suele ir cerca del final
+            r.warnings.append(
+                "No se encontró la etiqueta del CAE; se tomó un número de 14 "
+                "dígitos del documento. Verificá el valor."
+            )
     vto = _CAE_VTO.search(text)
     if vto:
         r.cae_vto = vto.group(1)
 
-    # Importe total: preferimos el rotulado; si no, el monto más alto.
-    imp = _IMPORTE_LABEL.search(text)
-    if imp:
-        r.importe_total = imp.group(1)
-    else:
-        montos = _MONTO_ANY.findall(text)
-        if montos:
-            r.importe_total = max(montos, key=_monto_a_float)
-            r.warnings.append(
-                'No se encontró la etiqueta "Importe Total"; se tomó el monto '
-                "más alto del documento. Verificá el valor."
-            )
+    # Importe total (con nivel de confianza).
+    r.importe_total, imp_confiable = _find_importe(text)
+    if r.importe_total and not imp_confiable:
+        r.warnings.append(
+            'No se encontró la etiqueta "Importe Total" con certeza; se tomó una '
+            "estimación del total. Verificá el valor."
+        )
 
     # Tipo de comprobante (best-effort).
     cod = _COD.search(text)
