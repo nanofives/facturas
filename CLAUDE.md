@@ -25,6 +25,14 @@ Clínicas; se hostea en el mismo server (`mariano-server`) y sale por
   sin build. Login con PIN → subir PDF → tabla de campos + texto extraído.
 - **Auth:** `AUTH_PIN` por env; cookie de sesión firmada con `SESSION_SECRET`
   (Starlette SessionMiddleware). Si `AUTH_PIN` está vacío, la app queda abierta.
+- **Feedback:** mismo patrón de directorios que el historial, en
+  `DATA_DIR/feedback/<id>/feedback.json`. Endpoints `POST/GET /api/feedback`,
+  `POST /api/feedback/{id}/comentarios` (comentario y/o cambio de estado en una
+  sola llamada) y `DELETE`. Ciclo `nuevo → revision → finalizado`, igual que en
+  Historias Clínicas, pero acá hay un solo PIN: no hay dos roles, quien entra
+  puede mover cualquier estado. Cada alta/comentario dispara una push al celular
+  vía `app/notify.py` (webhook local de Home Assistant, `HA_WEBHOOK_URL`,
+  fire-and-forget en un hilo: si HA está caído la app responde igual).
 - **Historial:** guarda las últimas `HISTORY_MAX` (30) facturas en
   `DATA_DIR/history/<id>/` (`factura.pdf` + `meta.json` con campos y `texto`).
   Endpoints `GET/DELETE /api/history[/{id}][/pdf]`. En producción `DATA_DIR=/data`
@@ -62,3 +70,16 @@ Igual que las otras apps del server, desde `../DockerApps`:
 - Los campos objetivo son 5: punto de venta, número de comprobante, CAE, importe,
   CUIT. Si agregás campos, sumá su regex en `parser.py` y su celda en el HTML.
 - No versionar PDFs reales (son datos sensibles): `*.pdf` está en `.gitignore`.
+
+
+## Happy info pane
+Keep `.happy/project-info.json` (the Happy right-sidebar Project Info pane) current: whenever a standing, glance-worthy fact for this folder changes (status, counts, key dates/names), proactively overwrite that JSON and bump `updatedAt`. Shape: `{ title, updatedAt, sections:[{ heading, fields:[{ label, value, kind }] }] }`, kind = text|number|date|list.
+
+## Voice and tone (writing as Mariano)
+
+Before drafting ANY text that goes out under Mariano's name (emails, Teams messages, DMs, slide copy,
+CV/portfolio prose, replies, nudges, status reports), read [VOICE.md](C:\Users\maria\Desktop\Proyectos\VOICE.md).
+
+Non-negotiables from that file: no em-dashes, no semicolons, no emoji, no ellipsis, no intensifiers
+(`very`/`really`/`significantly`), never invent a metric. Fact before ask, verdict first, emphasis by
+number not adjective. Match his language (ES/EN) rather than switching it.

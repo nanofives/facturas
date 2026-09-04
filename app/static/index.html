@@ -23,10 +23,11 @@
       padding: 20px; margin-bottom: 18px;
     }
     label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
-    input[type=password], input[type=text] {
+    input[type=password], input[type=text], textarea {
       width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
       background: var(--panel2); color: var(--text); font-size: 1rem;
     }
+    textarea { font-family: inherit; resize: vertical; }
     button {
       background: var(--accent2); color: #04222e; border: 0; border-radius: 10px;
       padding: 11px 18px; font-size: 1rem; font-weight: 600; cursor: pointer;
@@ -153,6 +154,30 @@
       <div id="histList" class="muted">Cargando…</div>
     </div>
 
+    <!-- Feedback -->
+    <div id="fbCard" class="card hidden">
+      <div class="topbar" style="margin-bottom:10px">
+        <strong>Feedback</strong>
+        <button class="link" onclick="toggleFbForm()" id="fbToggle">Dejar un comentario</button>
+      </div>
+
+      <div id="fbForm" class="hidden" style="margin-bottom:14px">
+        <label for="fbSubject">Asunto</label>
+        <input type="text" id="fbSubject" placeholder="Qué pasó, en pocas palabras" maxlength="200" autocomplete="off" />
+        <label for="fbBody" style="margin-top:10px">Detalle</label>
+        <textarea id="fbBody" rows="4" placeholder="Contá qué esperabas y qué pasó" maxlength="4000"></textarea>
+        <label for="fbAuthor" style="margin-top:10px">Tu nombre (opcional)</label>
+        <input type="text" id="fbAuthor" placeholder="Para saber quién lo dejó" maxlength="80" autocomplete="off" />
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button onclick="enviarFeedback()">Enviar</button>
+          <button class="link" onclick="toggleFbForm()">Cancelar</button>
+        </div>
+        <div id="fbMsg" class="msg err hidden"></div>
+      </div>
+
+      <div id="fbList" class="muted">Cargando…</div>
+    </div>
+
     <footer style="text-align:center;margin-top:8px">
       <p class="muted" style="font-size:.85rem">
         Desarrollado por <strong>Mariano Amendola</strong> ·
@@ -178,7 +203,9 @@
       $('uploader').classList.remove('hidden');
       $('logout').classList.remove('hidden');
       $('histCard').classList.remove('hidden');
+      $('fbCard').classList.remove('hidden');
       loadHistory();
+      loadFeedback();
     }
 
     async function login() {
@@ -336,6 +363,105 @@
       if (!confirm('¿Borrar esta entrada del historial?')) return;
       await fetch('/api/history/' + encodeURIComponent(id), { method: 'DELETE' });
       loadHistory();
+    }
+
+    // --- Feedback ---
+    // Mismo ciclo que en Historias Clínicas: nuevo → revisión → finalizado.
+    // Acá hay un solo PIN, así que cualquiera que entre puede mover el estado.
+    const FB_ESTADOS = {
+      nuevo: 'Nuevo',
+      revision: 'En revisión',
+      finalizado: 'Finalizado',
+    };
+
+    function toggleFbForm() {
+      const form = $('fbForm');
+      const abierto = !form.classList.contains('hidden');
+      form.classList.toggle('hidden', abierto);
+      $('fbToggle').textContent = abierto ? 'Dejar un comentario' : 'Cerrar';
+      if (!abierto) $('fbSubject').focus();
+    }
+
+    async function enviarFeedback() {
+      const subject = $('fbSubject').value.trim();
+      const body = $('fbBody').value.trim();
+      if (!subject || !body) {
+        $('fbMsg').textContent = 'Poné un asunto y un detalle.';
+        $('fbMsg').classList.remove('hidden');
+        return;
+      }
+      const r = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject, body, page: location.pathname, author_name: $('fbAuthor').value.trim() }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        $('fbMsg').textContent = d.detail || 'No se pudo enviar.';
+        $('fbMsg').classList.remove('hidden');
+        return;
+      }
+      $('fbSubject').value = ''; $('fbBody').value = '';
+      $('fbMsg').classList.add('hidden');
+      toggleFbForm();
+      loadFeedback();
+    }
+
+    async function loadFeedback() {
+      try {
+        const rows = await fetch('/api/feedback').then(r => r.json());
+        if (!rows.length) { $('fbList').textContent = 'Todavía no hay feedback.'; return; }
+        $('fbList').innerHTML = rows.map(f => {
+          const comentarios = (f.comments || []).map(c => `
+            <div class="hi-s" style="padding:4px 0 0 12px">
+              <b>${esc(c.author_name)}</b>: ${esc(c.body)}
+            </div>`).join('');
+          const siguiente = f.status === 'nuevo' ? 'revision'
+            : f.status === 'revision' ? 'finalizado' : 'nuevo';
+          return `<div class="histrow" style="align-items:flex-start">
+            <div class="hi-main" style="cursor:default">
+              <div class="hi-t">${esc(f.subject)}</div>
+              <div class="hi-s">${esc(FB_ESTADOS[f.status] || f.status)} ·
+                ${esc((f.created_date || '').replace('T', ' '))} · ${esc(f.author_name)}</div>
+              <div class="hi-s" style="white-space:pre-wrap;margin-top:4px">${esc(f.body)}</div>
+              ${comentarios}
+              <div style="margin-top:8px;display:flex;gap:6px">
+                <input type="text" id="fbc_${esc(f.id)}" placeholder="Responder…" style="flex:1" maxlength="4000" />
+                <button class="link" onclick="comentarFeedback('${esc(f.id)}')">Comentar</button>
+                <button class="link" onclick="moverFeedback('${esc(f.id)}', '${siguiente}')">→ ${esc(FB_ESTADOS[siguiente])}</button>
+              </div>
+            </div>
+            <button class="hi-del" title="Borrar" onclick="borrarFeedback('${esc(f.id)}')">✕</button>
+          </div>`;
+        }).join('');
+      } catch { $('fbList').textContent = 'No se pudo cargar el feedback.'; }
+    }
+
+    async function comentarFeedback(id) {
+      const input = $('fbc_' + id);
+      const body = (input?.value || '').trim();
+      if (!body) return;
+      await fetch('/api/feedback/' + encodeURIComponent(id) + '/comentarios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body, author_name: $('fbAuthor').value.trim() }),
+      });
+      loadFeedback();
+    }
+
+    async function moverFeedback(id, status) {
+      await fetch('/api/feedback/' + encodeURIComponent(id) + '/comentarios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      loadFeedback();
+    }
+
+    async function borrarFeedback(id) {
+      if (!confirm('¿Borrar este feedback?')) return;
+      await fetch('/api/feedback/' + encodeURIComponent(id), { method: 'DELETE' });
+      loadFeedback();
     }
 
     // --- Copiar al portapapeles (botón de cada campo) ---
