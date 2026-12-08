@@ -160,6 +160,13 @@ def _dir(rec_id: str) -> Path:
     return d
 
 
+def _load(d: Path) -> dict:
+    try:
+        return _store["load"](d)
+    except (OSError, ValueError):
+        raise VigilanteError(404, "not_found")
+
+
 # ---------------------------------------------------------------- rutas
 
 
@@ -186,7 +193,7 @@ def vig_list(request: Request) -> JSONResponse:
 def vig_detail(request: Request, rec_id: str) -> JSONResponse:
     _check_token(request)
     d = _dir(rec_id)
-    return JSONResponse(_item_detail(_store["load"](d)))
+    return JSONResponse(_item_detail(_load(d)))
 
 
 @router.get("/{rec_id}/adjuntos/{ref}")
@@ -222,7 +229,7 @@ async def vig_comment(request: Request, rec_id: str) -> JSONResponse:
     if not cuerpo and status is None:
         raise VigilanteError(400, "bad_request")
 
-    meta = _store["load"](d)
+    meta = _load(d)
     ahora = datetime.now().isoformat(timespec="seconds")
     if cuerpo:
         # Texto plano, igual que los comentarios de la pantalla: la UI lo

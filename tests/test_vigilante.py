@@ -216,3 +216,11 @@ def test_sesion_no_abre_rutas_vigilante(client, pedido, token):
     for metodo, ruta in RUTAS:
         r = llamar(client, metodo, ruta, pedido)
         assert r.status_code == 401, ruta
+
+
+def test_feedback_json_roto(client, token):
+    d = main.FEEDBACK_DIR / "20260101-000000-roto00"
+    d.mkdir()
+    (d / "feedback.json").write_text("{no es json", "utf-8")
+    assert client.get(f"/api/vigilante/feedback/{d.name}", headers=AUTH).status_code == 404
+    assert client.get("/api/vigilante/feedback", headers=AUTH).json()["items"] == []
