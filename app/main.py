@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
+from . import vigilante
 from .notify import notify_feedback
 from .parser import PdfLockedError, procesar_pdf
 
@@ -358,6 +359,13 @@ def feedback_delete(request: Request, rec_id: str) -> JSONResponse:
     _require_auth(request)
     shutil.rmtree(_feedback_dir(rec_id), ignore_errors=True)
     return JSONResponse({"ok": True})
+
+
+# API del vigilante de feedback (contrato v1): rutas con token propio, fuera
+# del login por PIN. Apagada (404) hasta que exista FEEDBACK_VIGILANTE_TOKEN.
+vigilante.configure(FEEDBACK_DIR, _load_feedback, _write_feedback)
+app.add_exception_handler(vigilante.VigilanteError, vigilante.handle_error)
+app.include_router(vigilante.router)
 
 
 @app.get("/")

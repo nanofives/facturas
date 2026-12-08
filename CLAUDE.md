@@ -33,6 +33,13 @@ Clínicas; se hostea en el mismo server (`mariano-server`) y sale por
   puede mover cualquier estado. Cada alta/comentario dispara una push al celular
   vía `app/notify.py` (webhook local de Home Assistant, `HA_WEBHOOK_URL`,
   fire-and-forget en un hilo: si HA está caído la app responde igual).
+- **API del vigilante** (`app/vigilante.py`, contrato v1 en
+  `Proyectos/scripts/feedback-vigilante/CONTRATO.md`, `app` = `facturas`):
+  `/api/vigilante/feedback[/{id}[/adjuntos/{ref}|/comentarios]]` con
+  `Authorization: Bearer $FEEDBACK_VIGILANTE_TOKEN`, fuera del login por PIN.
+  Sin la variable (o con menos de 32 caracteres) dan 404. Comenta como admin
+  "Mariano" con `via_vigilante: true` en el `feedback.json` y sin push a HA.
+  No hay adjuntos en el feedback de Facturas: `attachments` siempre `[]`.
 - **Historial:** guarda las últimas `HISTORY_MAX` (30) facturas en
   `DATA_DIR/history/<id>/` (`factura.pdf` + `meta.json` con campos y `texto`).
   Endpoints `GET/DELETE /api/history[/{id}][/pdf]`. En producción `DATA_DIR=/data`
@@ -46,7 +53,12 @@ uvicorn app.main:app --reload --port 8000   # dev
 docker build -t facturas .                  # imagen
 ```
 
-No hay test runner configurado.
+Tests (pytest, por ahora solo la API del vigilante):
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest -v tests
+```
 
 ## Despliegue
 
